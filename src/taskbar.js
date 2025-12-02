@@ -891,87 +891,75 @@ export const Taskbar = class extends EventEmitter {
     //remove the appIcons which are not in the expected apps list
     for (let i = currentAppIcons.length - 1; i > -1; --i) {
       let appIcon = currentAppIcons[i].child._delegate
-      let appIndex = Utils.findIndex(
-        expectedAppInfos,
-        (appInfo) =>
-          appInfo.app == appIcon.app &&
+      let appInfo = expectedAppInfos.find(
+        (info) =>
+          info.app == appIcon.app &&
           (!this.allowSplitApps ||
             this.isGroupApps ||
-            appInfo.windows[0] == appIcon.window) &&
-          appInfo.isLauncher == appIcon.isLauncher,
+            info.windows[0] == appIcon.window) &&
+          info.isLauncher == appIcon.isLauncher,
       )
 
       if (
-        appIndex < 0 ||
+        !appInfo ||
         (appIcon.window &&
-          (this.isGroupApps ||
-            expectedAppInfos[appIndex].windows.indexOf(appIcon.window) < 0)) ||
+          (this.isGroupApps || !appInfo.windows.includes(appIcon.window))) ||
         (!appIcon.window &&
           !appIcon.isLauncher &&
           !this.isGroupApps &&
-          expectedAppInfos[appIndex].windows.length)
+          appInfo.windows.length)
       ) {
-        currentAppIcons[i][
+        currentAppIcons.splice(i, 1)[0][
           this._shownInitially ? 'animateOutAndDestroy' : 'destroy'
         ]()
-        currentAppIcons.splice(i, 1)
       }
     }
 
     //if needed, reorder the existing appIcons and create the missing ones
-    let currentPosition = 0
-    for (let i = 0, l = expectedAppInfos.length; i < l; ++i) {
-      let neededAppIcons =
-        this.isGroupApps || !expectedAppInfos[i].windows.length
-          ? [
-              {
-                app: expectedAppInfos[i].app,
-                window: null,
-                isLauncher: expectedAppInfos[i].isLauncher,
-              },
-            ]
-          : expectedAppInfos[i].windows.map((window) => ({
-              app: expectedAppInfos[i].app,
-              window: window,
-              isLauncher: false,
-            }))
+    let expectedAppIcons = expectedAppInfos.flatMap((appInfo) =>
+      this.isGroupApps || !appInfo.windows.length
+        ? {
+            app: appInfo.app,
+            window: null,
+            isLauncher: appInfo.isLauncher,
+          }
+        : appInfo.windows.map((window) => ({
+            app: appInfo.app,
+            window: window,
+            isLauncher: false,
+          })),
+    )
 
-      for (let j = 0, ll = neededAppIcons.length; j < ll; ++j) {
-        //check if the icon already exists
-        let matchingAppIconIndex = Utils.findIndex(
-          currentAppIcons,
-          (appIcon) =>
-            appIcon.child._delegate.app == neededAppIcons[j].app &&
-            appIcon.child._delegate.window == neededAppIcons[j].window,
+    for (let i = 0; i < expectedAppIcons.length; i++) {
+      let appIconInfo = expectedAppIcons[i]
+      let currentAppIcon = currentAppIcons[i]
+      let j = -1
+
+      if (
+        currentAppIcon &&
+        currentAppIcon.child._delegate.app == appIconInfo.app &&
+        currentAppIcon.child._delegate.window == appIconInfo.window
+      )
+        continue
+
+      j = currentAppIcons.findIndex(
+        (a) =>
+          a.child._delegate.app == appIconInfo.app &&
+          a.child._delegate.window == appIconInfo.window,
+      )
+
+      if (j > -1) {
+        this._box.set_child_at_index(currentAppIcons[j], i)
+        currentAppIcons.splice(i, 0, currentAppIcons.splice(j, 1)[0])
+      } else {
+        let newAppIcon = this._createAppItem(
+          appIconInfo.app,
+          appIconInfo.window,
+          appIconInfo.isLauncher,
         )
-
-        if (
-          matchingAppIconIndex > 0 &&
-          matchingAppIconIndex != currentPosition
-        ) {
-          //moved icon, reposition it
-          this._box.remove_child(currentAppIcons[matchingAppIconIndex])
-          this._box.insert_child_at_index(
-            currentAppIcons[matchingAppIconIndex],
-            currentPosition,
-          )
-        } else if (matchingAppIconIndex < 0) {
-          //the icon doesn't exist yet, create a new one
-          let newAppIcon = this._createAppItem(
-            neededAppIcons[j].app,
-            neededAppIcons[j].window,
-            neededAppIcons[j].isLauncher,
-          )
-
-          this._box.insert_child_at_index(newAppIcon, currentPosition)
-          currentAppIcons.splice(currentPosition, 0, newAppIcon)
-
-          // Skip animations on first run when adding the initial set
-          // of items, to avoid all items zooming in at once
-          newAppIcon.show(this._shownInitially)
-        }
-
-        ++currentPosition
+        this._box.insert_child_at_index(newAppIcon, i)
+        currentAppIcons.splice(i, 0, newAppIcon)
+        newAppIcon.show(this._shownInitially)
       }
     }
 

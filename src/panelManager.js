@@ -69,17 +69,28 @@ export const PanelManager = class {
     this.proximityManager = new Proximity.ProximityManager()
 
     // g-s version 49 switched to clutter gestures
-    if (!AppDisplay.AppIcon.prototype._removeMenuTimeout)
-      AppDisplay.AppIcon.prototype._setPopupTimeout =
-        AppDisplay.AppIcon.prototype._removeMenuTimeout = this._emptyFunc
+    if (!AppDisplay.AppIcon.prototype._removeMenuTimeout) {
+      this._injectionManager.overrideMethod(
+        AppDisplay.AppIcon.prototype,
+        '_setPopupTimeout',
+        () => this._emptyFunc,
+      )
+      this._injectionManager.overrideMethod(
+        AppDisplay.AppIcon.prototype,
+        '_removeMenuTimeout',
+        () => this._emptyFunc,
+      )
+    }
 
-    Main.layoutManager.findIndexForActor = (actor) =>
-      '_dtpIndex' in actor
-        ? actor._dtpIndex
-        : Layout.LayoutManager.prototype.findIndexForActor.call(
-            Main.layoutManager,
-            actor,
-          )
+    this._injectionManager.overrideMethod(
+      Main.layoutManager,
+      'findIndexForActor',
+      (original) => (actor) => {
+        if ('_dtpIndex' in actor) return actor._dtpIndex
+
+        return original.call(Main.layoutManager, actor)
+      },
+    )
 
     if (this.dtpPrimaryMonitor) {
       this.primaryPanel = this._createPanel(
@@ -116,19 +127,23 @@ export const PanelManager = class {
     this._desktopIconsUsableArea =
       new DesktopIconsIntegration.DesktopIconsUsableAreaClass()
 
-    this._oldUpdatePanelBarrier = Main.layoutManager._updatePanelBarrier
-    Main.layoutManager._updatePanelBarrier = (panel) => {
-      let panelUpdates = panel ? [panel] : this.allPanels
+    this._injectionManager.overrideMethod(
+      Main.layoutManager,
+      '_updatePanelBarrier',
+      () => (panel) => {
+        let panelUpdates = panel ? [panel] : this.allPanels
 
-      panelUpdates.forEach((p) =>
-        newUpdatePanelBarrier.call(Main.layoutManager, p),
-      )
-    }
+        panelUpdates.forEach((p) =>
+          newUpdatePanelBarrier.call(Main.layoutManager, p),
+        )
+      },
+    )
     Main.layoutManager._updatePanelBarrier()
 
-    this._oldUpdateHotCorners = Main.layoutManager._updateHotCorners
-    Main.layoutManager._updateHotCorners = newUpdateHotCorners.bind(
+    this._injectionManager.overrideMethod(
       Main.layoutManager,
+      '_updateHotCorners',
+      () => newUpdateHotCorners.bind(Main.layoutManager),
     )
     Main.layoutManager._updateHotCorners()
 
@@ -139,19 +154,23 @@ export const PanelManager = class {
       )
     }
 
-    this._oldUpdateWorkspacesViews =
-      Main.overview._overview._controls._workspacesDisplay._updateWorkspacesViews
-    Main.overview._overview._controls._workspacesDisplay._updateWorkspacesViews =
-      this._newUpdateWorkspacesViews.bind(
-        Main.overview._overview._controls._workspacesDisplay,
-      )
+    this._injectionManager.overrideMethod(
+      Main.overview._overview._controls._workspacesDisplay,
+      '_updateWorkspacesViews',
+      () =>
+        this._newUpdateWorkspacesViews.bind(
+          Main.overview._overview._controls._workspacesDisplay,
+        ),
+    )
 
-    this._oldSetPrimaryWorkspaceVisible =
-      Main.overview._overview._controls._workspacesDisplay.setPrimaryWorkspaceVisible
-    Main.overview._overview._controls._workspacesDisplay.setPrimaryWorkspaceVisible =
-      this._newSetPrimaryWorkspaceVisible.bind(
-        Main.overview._overview._controls._workspacesDisplay,
-      )
+    this._injectionManager.overrideMethod(
+      Main.overview._overview._controls._workspacesDisplay,
+      'setPrimaryWorkspaceVisible',
+      () =>
+        this._newSetPrimaryWorkspaceVisible.bind(
+          Main.overview._overview._controls._workspacesDisplay,
+        ),
+    )
 
     let panelManager = this
     this._injectionManager.overrideMethod(
@@ -186,34 +205,41 @@ export const PanelManager = class {
       )
     }
 
-    LookingGlass.LookingGlass.prototype._oldResize =
-      LookingGlass.LookingGlass.prototype._resize
-    LookingGlass.LookingGlass.prototype._resize = _newLookingGlassResize
+    this._injectionManager.overrideMethod(
+      LookingGlass.LookingGlass.prototype,
+      '_resize',
+      () => _newLookingGlassResize,
+    )
 
-    LookingGlass.LookingGlass.prototype._oldOpen =
-      LookingGlass.LookingGlass.prototype.open
-    LookingGlass.LookingGlass.prototype.open = _newLookingGlassOpen
+    this._injectionManager.overrideMethod(
+      LookingGlass.LookingGlass.prototype,
+      'open',
+      () => _newLookingGlassOpen,
+    )
 
-    Main.messageTray._bannerBin.ease = (params) => {
-      if (params.y === 0) {
-        let panelOnPrimary = this.allPanels.find(
-          (p) => p.monitor == Main.layoutManager.primaryMonitor,
-        )
+    this._injectionManager.overrideMethod(
+      Main.messageTray._bannerBin,
+      'ease',
+      (original) =>
+        function (params) {
+          let panelManager = DTP_EXTENSION.panelManager
+          if (params.y === 0) {
+            let panelOnPrimary = panelManager.allPanels.find(
+              (p) => p.monitor == Main.layoutManager.primaryMonitor,
+            )
 
-        if (
-          panelOnPrimary &&
-          panelOnPrimary.intellihide?.enabled &&
-          panelOnPrimary.geom.position == St.Side.TOP &&
+            if (
+              panelOnPrimary &&
+              panelOnPrimary.intellihide?.enabled &&
+              panelOnPrimary.geom.position == St.Side.TOP &&
           panelOnPrimary.panelBox.visible
-        )
-          params.y += panelOnPrimary.geom.outerSize
-      }
+            )
+              params.y += panelOnPrimary.geom.outerSize
+          }
 
-      Object.getPrototypeOf(Main.messageTray._bannerBin).ease.call(
-        Main.messageTray._bannerBin,
-        params,
-      )
-    }
+          original.call(this, params)
+        },
+    )
 
     this._signalsHandler = new Utils.GlobalSignalsHandler()
 
@@ -520,19 +546,24 @@ export const PanelManager = class {
       Main.sessionMode.hasWorkspaces = isolateWorkspaces
       maybeDisableWorkspacesClick()
 
-      Workspace.prototype._oldIsMyWindow = Workspace.prototype._isMyWindow
-      Workspace.prototype._isMyWindow = function (metaWindow) {
-        if (!metaWindow) return false
+      this._injectionManager.overrideMethod(
+        Workspace.prototype,
+        '_isMyWindow',
+        (original) =>
+          function (metaWindow) {
+            if (!metaWindow) return false
 
-        return (
-          isIncludedWindow(metaWindow) &&
-          (this.metaWorkspace === null ||
-            (!isolateWorkspaces && this.metaWorkspace.active) ||
-            (isolateWorkspaces &&
-              metaWindow.located_on_workspace(this.metaWorkspace))) &&
-          (!isolateMonitors || metaWindow.get_monitor() === this.monitorIndex)
-        )
-      }
+            return (
+              isIncludedWindow(metaWindow) &&
+              (this.metaWorkspace === null ||
+                (!isolateWorkspaces && this.metaWorkspace.active) ||
+                (isolateWorkspaces &&
+                  metaWindow.located_on_workspace(this.metaWorkspace))) &&
+              (!isolateMonitors ||
+                metaWindow.get_monitor() === this.monitorIndex)
+            )
+          },
+      )
 
       this.focusedWorkspace = !isolateWorkspaces
         ? Utils.getCurrentWorkspace()

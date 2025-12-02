@@ -108,21 +108,11 @@ export default class ZorinTaskbarExtension extends Extension {
     }
 
     // disable Zorin Dash if present
-    if (Main.extensionManager._extensionOrder.indexOf(ZORIN_DASH_UUID) >= 0) {
-      let disabled = global.settings.get_strv('disabled-extensions')
+    if (Main.extensionManager.lookup(ZORIN_DASH_UUID)) {
+      await Main.extensionManager.disableExtension(ZORIN_DASH_UUID)
+    }
 
-      if (disabled.indexOf(ZORIN_DASH_UUID) < 0) {
-        disabled.push(ZORIN_DASH_UUID)
-        global.settings.set_strv('disabled-extensions', disabled)
-
-        // wait a bit so Zorin Dash can disable itself and restore the showappsbutton
-        zorinDashDelayId = GLib.timeout_add(
-          GLib.PRIORITY_DEFAULT,
-          200,
-          completeEnable,
-        )
-      }
-    } else completeEnable()
+    completeEnable()
   }
 
   disable() {
@@ -166,8 +156,8 @@ export default class ZorinTaskbarExtension extends Extension {
   }
 
   disableGlobalStyles() {
-    ;['br5', 'br10', 'br15', 'br20', 'br25'].forEach((c) =>
-      Main.layoutManager.uiGroup.remove_style_class_name(c),
-    )
+    for (let i = 1; i < 6; i++) {
+      Main.layoutManager.uiGroup.remove_style_class_name('br' + i * 5)
+    }
   }
 }
